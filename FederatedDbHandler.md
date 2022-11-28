@@ -1,4 +1,7 @@
-The FederatedDbHandler is responsible for maintaining connections to the Gaian network. Upon instantiation, the FederatedDbHandler will connect to a node in the network, and read the `source` table. This table contains information for all connected databases. It will store this information in a DbConnection object. Furthermore, it will create 2 maps. The first map is the dbMap, which uses the gaian node+leaf string as a key. The second map `sourceMap` uses the sourcelist, which is equivalent to the tenant ID, as the key. These two maps enables us to switch connections to the correct Gaian node, when updates, create, and delete requests are received.
+The FederatedDbHandler is responsible for maintaining connections to the Gaian network. 
+
+## scanForDbs
+Upon instantiation, the FederatedDbHandler will call the scanForDbs method and connect to a node in the network, and read the `source` table. This table contains information for all connected databases. It will store this information in a DbConnection object. Furthermore, it will create 2 maps. The first map is the dbMap, which uses the gaian node+leaf string as a key. The second map `sourceMap` uses the sourcelist, which is equivalent to the tenant ID, as the key. These two maps enables us to switch connections to the correct Gaian node, when updates, create, and delete requests are received.
 
 
 ```java
@@ -25,6 +28,8 @@ public void scanForDbs(){
 }
 ```
 
+
+## findConnection
 A helper function has also been created `findConnection`. Given a UUID and a resource type, optionally a tenant ID as well, this method will return a list of DbConnections which have this specific UUID in their databases. It has a last parameter `saveResult`, which, when set to true, will also return the read information for the UUID. 
 ```java
 public ArrayList<DbConnection> findConnection(String uuid, ResourceType resourceType, String tenantID, boolean saveResult){
