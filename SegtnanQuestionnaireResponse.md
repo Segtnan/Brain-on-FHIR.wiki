@@ -1,4 +1,4 @@
-This class is our extension of the QuestionnaireResponse resource type in FHIR. We've added 7 additional fields. These are:
+The internally used data format is the SEGTNAN model. This model contains the response to a questionnaire. In order to make the SEGTNAN model FHIR compliant, we've decided to extend the FHIR resource type QuestionnaireResponse. This extended version is what we call the SegtnanQuestionnaireResponse. We've added 7 additional fields. These are:
 
 - UUID
 - Group
