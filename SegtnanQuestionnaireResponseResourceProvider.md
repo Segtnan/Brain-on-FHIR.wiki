@@ -18,6 +18,7 @@ ResultSet rs = connect.createStatement().executeQuery(query);
 ```
 The results are then iterated through.
 
+### Result iteration
 The first step in each iteration is error handling and determining if the result has the correct tenant ID.
 ```java
 DbConnection dbConnection = dbHandler.getDbMap().get(rs.getString("gdb_node")+rs.getString("gdb_leaf").split("::")[0]);
@@ -146,8 +147,15 @@ private void encodeJsonArray(JSONArray arr, QuestionnaireResponseItemComponent m
 
 }
 ```
+As the last step in the iteration, the meta is updated with the tenant ID where the result was found, and the `multiple` flag is set to true, so all further iterations know that one result has already been found.
 
+```java
+Meta meta = new Meta().setSource(sourceList);
+retVal.setMeta(meta);
+multiple = true;
+```
 
+After all the iterations, the latest result is returned. 
 
 
 
