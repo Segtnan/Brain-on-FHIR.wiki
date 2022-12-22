@@ -1,4 +1,4 @@
-The SegtnanQuestionnaireResponseResourceProvider implements read and update operations for the SegtnanQuestionnaireResponse resource. This class was implemented in the first iteration of development, and thus doesn't use all the helper functions implemented in FederatedDbHandler and DbConnection.
+The SegtnanQuestionnaireResponseResourceProvider implements read and update operations for the SegtnanQuestionnaireResponse resource. This class was implemented in the first iteration of development, and thus doesn't use all the helper functions implemented in FederatedDbHandler and DbConnection. The operations on the SegtnanQuestionnaireResponseResourceProvider class will also perform live transformations from the database table structure used in the Segtnan use-case to the FHIR-based SegtnanQuestionnaireResponse resource.
 
 ## Read
 
@@ -16,6 +16,137 @@ String query = String.format("select * from new com.ibm.db2j.GaianTable('segtnan
 
 ResultSet rs = connect.createStatement().executeQuery(query);
 ```
+The results are then iterated through.
+
+The first step in each iteration is error handling and determining if the result has the correct tenant ID.
+```java
+DbConnection dbConnection = dbHandler.getDbMap().get(rs.getString("gdb_node")+rs.getString("gdb_leaf").split("::")[0]);
+
+String sourceList = dbConnection.sourceList;
+boolean useAll = theRequestDetails.getTenantId().equals("all");
+boolean correctNode = rs.getString("gdb_node").equals(dbConnection.node);
+boolean correctSourceList = dbConnection.sourceList.equals(theRequestDetails.getTenantId());
+if (!useAll && !(correctNode && correctSourceList)){
+   continue;
+}
+
+if(rs.getString("UUID").equals("")){
+   throw new ResourceNotFoundException(theId);
+}
+```
+
+Next step is to raise a flag in case multiple matching IDs have been found when using the `all` tenant ID. This is done by checking the `multiple` boolean, which is set if a correct result has been found.
+```java
+if(multiple){
+   Meta meta = retVal.getMeta().addTag("http://terminology.hl7.org/CodeSystem/common-tags","actionable","Actionable");
+   retVal.setMeta(meta);
+   return retVal;
+}
+```
+
+Then, the result is transformed into the SegtnanQuestionnaireResponse resource, and populated on the SegtnanQuestionnaireResponse object initialized in the beginning. Most of these are trivial, as they use the extensions outlined in the [SegtnanQuestionnaireResponse](https://github.com/Segtnan/Brain-on-FHIR/wiki/SegtnanQuestionnaireResponse) section of the wiki. The interesting transformation in this case is the `answers` field in the database. In the Segtnan use-case, a simple JSON structure is used. However, in the FHIR base resource QuestionnaireResponse, further the structure has further requirements. Thus, transforming from the Segtnan structure to the FHIR structure is required. 
+
+In order to generalize better, the `answers` field supports storing both the Segtnan use-case JSON structure, as well as the FHIR structure. The code determines which structure is used, and populates the SegtnanQuestionnaireResponse accordingly. In the case that the `answers` field uses the FHIR structure, the JSON string is simply used. In the case of the SegtnanQuestionnaireResponse structure, it is transformed into the FHIR structure using the `encodeJsonObj` method.
+```java
+
+retVal.setUUID(new IdType(rs.getString("UUID")));
+retVal.setId(new IdType(rs.getString("UUID")));
+retVal.setGroup(new IntegerType(rs.getInt("ZGROUP")));
+retVal.setGroupID(new StringType(rs.getString("group_id")));
+retVal.setLocation(new StringType(rs.getString("LOCATION")));
+retVal.setDateOfTest(new DateType(rs.getDate("DATE_OF_TEST")));
+retVal.setDateOfAnswer(new DateType(rs.getDate("DATE_OF_ANSWER")));
+
+JSONObject obj = new JSONObject(rs.getString("answers"));
+if(!obj.has("item")){
+   QuestionnaireResponseItemComponent item = retVal.addItem();
+   encodeJsonObj(obj,item, "");
+} else {
+   String input = rs.getString("answers");
+   input = input.substring(0,1) + "\"resourceType\":\"QuestionnaireResponse\"," + input.substring(1);
+   retVal.setItem(ctx.newJsonParser().parseResource(QuestionnaireResponse.class, input).getItem());
+}
+
+
+BooleanType diseaseStatus = new BooleanType();
+if(Objects.equals(rs.getString("ZSTATUS"), "false")){
+   diseaseStatus.setValue(false);
+} else if (Objects.equals(rs.getString("ZSTATUS"), "true")) {
+   diseaseStatus.setValue(true);
+}
+retVal.setDiseaseStatus(diseaseStatus);
+```
+
+The `encodeJsonObj` method recursively goes through all JSON elements in the Segtnan use-case JSON structure, and transforms each element into the according FHIR structure.
+```java
+private void encodeJsonObj(JSONObject obj, QuestionnaireResponseItemComponent main, String level){
+   Iterator<String> keys = obj.keys();
+   int nextLevel = 1;
+   while(keys.hasNext()){
+      String key = keys.next();
+      Object value = obj.get(key);
+      if (String.class.equals(value.getClass())) {
+         QuestionnaireResponseItemComponent item = main.addItem();
+         item.setText(key);
+         item.setLinkId(level+(nextLevel++));
+         QuestionnaireResponseItemAnswerComponent answer = item.addAnswer();
+         answer.setValue(new StringType((String)value));
+      } else if (Integer.class.equals(value.getClass())) {
+         QuestionnaireResponseItemComponent item = main.addItem();
+         item.setText(key);
+         item.setLinkId(level+(nextLevel++));
+         QuestionnaireResponseItemAnswerComponent answer = item.addAnswer();
+         answer.setValue(new IntegerType((Integer)value));
+      } else if (JSONArray.class.equals(value.getClass())){
+         QuestionnaireResponseItemComponent item = main.addItem();
+         item.setText(key);
+         item.setLinkId(level+(nextLevel));
+         encodeJsonArray((JSONArray)value, item, level+(nextLevel++)+".");
+      } else if (JSONObject.class.equals(value.getClass())){
+         QuestionnaireResponseItemComponent item = main.addItem();
+         item.setText(key);
+         item.setLinkId(level+(nextLevel));
+         encodeJsonObj((JSONObject) value, item, level+(nextLevel++)+".");
+      }
+   }
+}
+
+/**
+ * Parse json array.
+ *
+ * @param arr   the arr
+ * @param main  the main
+ * @param level the level
+ */
+private void encodeJsonArray(JSONArray arr, QuestionnaireResponseItemComponent main, String level){
+   int nextLevel = 1;
+   Iterator<Object> iter = arr.iterator();
+   while(iter.hasNext()){
+      Object value = iter.next();
+      if (String.class.equals(value.getClass())) {
+         QuestionnaireResponseItemComponent item = main.addItem();
+         item.setLinkId(level+(nextLevel++));
+         QuestionnaireResponseItemAnswerComponent answer = item.addAnswer();
+         answer.setValue(new StringType((String)value));
+      } else if (Integer.class.equals(value.getClass())) {
+         QuestionnaireResponseItemComponent item = main.addItem();
+         item.setLinkId(level+(nextLevel++));
+         QuestionnaireResponseItemAnswerComponent answer = item.addAnswer();
+         answer.setValue(new IntegerType((Integer)value));
+      } else if (JSONArray.class.equals(value.getClass())){
+         QuestionnaireResponseItemComponent item = main.addItem();
+         item.setLinkId(level+(nextLevel));
+         encodeJsonArray((JSONArray)value, item, level+(nextLevel++)+".");
+      } else if (JSONObject.class.equals(value.getClass())){
+         QuestionnaireResponseItemComponent item = main.addItem();
+         item.setLinkId(level+(nextLevel));
+         encodeJsonObj((JSONObject) value, item, level+(nextLevel++)+".");
+      }
+   }
+
+}
+```
+
 
 
 
