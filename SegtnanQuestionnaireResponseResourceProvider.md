@@ -159,3 +159,52 @@ After all the iterations, the latest result is returned.
 
 
 
+## Update
+The update method is annotated by @Update. It also takes theRequestDetails and theId as parameters like the read method, but in addition, it also takes theRawBody, which is the raw json string of the updated object in the request, as well as theEncodingEnum that signifies which encoding is used for the raw json string. 
+
+The first step is finding the ID with the correct tenant and performing error handling.
+```java
+ArrayList<DbConnection> dbConnections = this.dbHandler.findConnection(theId.getIdPart(), FederatedDbHandler.ResourceType.SEGTNAN_QUESTIONNAIRE_RESPONSE, theRequestDetails.getTenantId());
+if(dbConnections.size()>1){
+   throw new UnprocessableEntityException();
+}
+if(dbConnections.size() == 0){
+   throw new ResourceNotFoundException(theId);
+}
+```
+Next, the `answers` field is extracted from the update object, and the correct JSON formatting is ensured.
+```java
+String answers = "";
+if (jsonS.has("item")){
+   if(((JSONObject)((JSONArray)jsonS.get("item")).get(0)).has("item")){
+      answers = "{\"item\": " + jsonS.get("item").toString() + "}";
+   } else {
+      answers = jsonS.get("item").toString();
+   }
+}
+```
+Finally, the update query is constructed and sent to the federation.
+```java
+String query = String.format(
+        "select * from new com.ibm.db2j.GaianQuery('update segtnan set " +
+                "zgroup=%d," +
+                "group_id=''%s''," +
+                "zstatus=%d," +
+                "location=''%s''," +
+                "date_of_test=''%s''," +
+                "date_of_answer=''%s''," +
+                "answers=''%s''" +
+                "where uuid=''%s''','with_provenance','SOURCELIST=%s') Q",
+        sqr.getGroup().getValue(),
+        sqr.getGroupID().getValue(),
+        sqr.getDiseaseStatus().getValue() ? 1 : 0,
+        sqr.getLocation().getValue(),
+        format.format(sqr.getDateOfTest().getValue()),
+        format.format(sqr.getDateOfAnswer().getValue()),
+        answers,
+        sqr.getUUID().getIdPart(),
+        conn.sourceList);
+try {
+   ResultSet rss = conn.connection.createStatement().executeQuery(query);
+```
+
